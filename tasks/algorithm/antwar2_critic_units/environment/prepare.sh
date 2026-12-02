@@ -14,10 +14,8 @@ with tarfile.open(fileobj=io.BytesIO(data)) as archive:
     for member in archive:
         if not member.isfile() or not member.name.endswith(".py"):
             continue
-        if member.name.startswith(src+"SDK/") or member.name in [src+n for n in ("main.py","common.py","protocol.py")]:
+        if member.name.startswith(src+"SDK/"):
             dest = Path("player")/member.name.removeprefix(src)
-        elif member.name.startswith("games/antwar2/public_sdk/ai_greedy/"):
-            dest = Path("opponent")/Path(member.name).name
         else:
             continue
         if ".." in dest.parts: raise ValueError(dest)

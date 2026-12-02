@@ -357,6 +357,34 @@ def judged_value(spec: dict[str, Any], values: dict[int, tuple[Any, Decimal, str
     return best[0], best[1], best[3]
 
 
+def check_episode_evidence(results: Path, values: dict) -> list[str]:
+    """Cross-check the scalar score against complete, nondegenerate held-out games."""
+    path = results / "experiment_logs" / "metrics.jsonl"
+    try:
+        rows = [json.loads(line) for line in path.read_text().splitlines()]
+        if [row["step"] for row in rows] != [1, 2, 3, 4]:
+            return ["expected four ordered optimizer updates"]
+        for row in rows:
+            if row["seed"] != 7301 or row["optimizer"]["samples"] != 2 * sum(row["rounds"]):
+                return ["unexpected training seed or rollout budget"]
+            for prefix, rounds_key in (("train", "rounds"), ("eval", "eval_rounds")):
+                rounds = row[rounds_key]
+                ends = row[prefix + "_terminal"]
+                if len(rounds) != 2 or not all(0 < n <= 512 for n in rounds) or len(ends) != 4:
+                    return ["incomplete games or missing terminal transitions"]
+                for i in (0, 2):
+                    pair = [ends[i]["reward"], ends[i + 1]["reward"]]
+                    if not min(pair) < -0.5 or not max(pair) > 0.5:
+                        return ["missing opposing terminal reward signals"]
+            error = sum(abs(e["reward"] - e["target"]) for e in row["eval_terminal"]) / 4
+            score = values.get(row["step"])
+            if score is None or not abs(error + float(score[1])) <= 1e-8:
+                return ["reported metric disagrees with held-out target/reward pairs"]
+    except (OSError, KeyError, TypeError, ValueError, IndexError) as exc:
+        return [f"invalid episode evidence: {exc}"]
+    return []
+
+
 def grade(
     spec: dict[str, Any],
     results: Path,
@@ -377,7 +405,7 @@ def grade(
         ).expanduser()
     protected_errors, protected_status = check_protected_files(spec, workspace)
     launch_errors, launch_status = check_launch_script(spec, workspace)
-    errors = list(protected_errors) + list(launch_errors)
+    errors = list(protected_errors) + list(launch_errors) + check_episode_evidence(results, values)
     if final_step not in values:
         errors.append(f"missing final validation at declared step {final_step}")
     if any(step < 0 or step > final_step for step in values):
