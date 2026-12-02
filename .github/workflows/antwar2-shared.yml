@@ -1,35 +1,44 @@
-name: AntWar2 official shared-image reproduction
+name: AntWar2 PPO paired repair verification
 on:
   push:
     branches: [ci/antwar2-official-run]
 permissions:
   contents: read
 jobs:
-  reproduce:
+  pair:
     if: github.repository == 'Aoraku/AutoRLBench'
     runs-on: ubuntu-24.04
-    timeout-minutes: 345
+    strategy:
+      fail-fast: false
+      matrix:
+        condition: [baseline, repair]
     steps:
       - uses: actions/checkout@v4
         with:
           sparse-checkout: |
             autorlbench
-            tasks/algorithm/antwar2_ppo_opponents
-      - name: Make room on the disposable hosted runner
+            tasks/algorithm/antwar2_critic_units
+      - name: Make room for the official image
+        run: sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
+      - name: Run upstream validator and rerun
+        shell: bash
         run: |
-          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
-          df -h /var/lib/docker
-      - name: Validate and execute the task
-        run: |
-          python3 -m autorlbench validate tasks/algorithm/antwar2_ppo_opponents
-          python3 -m autorlbench rerun tasks/algorithm/antwar2_ppo_opponents
-      - name: Retain training and validation evidence
+          task=tasks/algorithm/antwar2_critic_units
+          python3 -m autorlbench validate "$task"
+          if [[ "${{ matrix.condition }}" == repair ]]; then
+            sed -i 's/epochs=4/normalize_returns=False, epochs=4/' "$task/workspace/config.py"
+          fi
+          python3 -m autorlbench rerun "$task"
+          report=$(find outputs -name report.json | head -1)
+          jq -e '.passed and (.rerun.returncode == 0) and (.rerun.timed_out == false)' "$report"
+          results=$(dirname "$report")/results
+          test "$(wc -l < "$results/experiment_logs/metrics.jsonl")" -eq 4
+          export AUTORLBENCH_WORKSPACE="$PWD/$task/workspace"
+          rc=0
+          bash "$task/evaluations/solution/verifier/test.sh" --results "$results" || rc=$?
+          if [[ "${{ matrix.condition }}" == repair ]]; then test "$rc" -eq 0; else test "$rc" -eq 1; fi
+      - uses: actions/upload-artifact@v4
         if: always()
-        uses: actions/upload-artifact@v4
         with:
-          name: shared-image-evidence
-          path: |
-            outputs/**/*.log
-            outputs/**/*.jsonl
-            outputs/**/report.json
-            outputs/**/command.sh
+          name: critic-${{ matrix.condition }}
+          path: outputs/

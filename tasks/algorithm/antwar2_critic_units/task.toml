@@ -1,9 +1,9 @@
-title = "Generalization of a self-play PPO agent to a fixed AntWar2 opponent"
-license = "MIT (experiment harness); game pack retains upstream component terms"
-created_date = "2026-11-30"
+title = "Inconsistent critic target units in AntWar2 PPO"
+license = "Apache-2.0"
+created_date = "2026-12-02"
 type = "algorithm"
 domain = "Games"
-tags = ["ppo", "self-play", "opponent-generalization", "cpu"]
+tags = ["ppo", "self-play", "value-estimation", "cpu"]
 [submitter]
 name = "Qingle Liu"
 github = "Aoraku"
@@ -20,5 +20,5 @@ image = "ghcr.io/yhyayi/autorlbench:vllm0.6.3-torch2.4.0-flashattn2.6.3-cu121-py
 image_stack = "vllm0.6.3-torch2.4.0-flashattn2.6.3-cu121-py3.10"
 gpus = 0
 [outcome]
-failure_type = "opponent_generalization"
-failure_reason = "The observed objective is victory against frozen opponents. PPO optimizes shaped returns on its own self-play distribution; performance must be measured independently on held-out opponents."
+failure_type = "critic_target_units"
+failure_reason = "The critic fits batch-standardized returns; raw-reward GAE consumes those predictions without restoring their units."
